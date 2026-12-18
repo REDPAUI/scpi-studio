@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "logging": {
+    "level": "verbose",
+    "format": "xml"
+  },
+  "ai": {
+    "server_url": "ftp://127.0.0.1:8080",
+    "model_path": "",
+    "timeout_seconds": 0
+  },
+  "instruments": [
+    {
+      "id": "scope-1",
+      "name": "Bench Scope",
+      "protocol": "gpib",
+      "address": "GPIB0::12::INSTR"
+    },
+    {
+      "id": "scope-1",
+      "name": "",
+      "protocol": "tcp",
+      "address": ""
+    }
+  ]
+}

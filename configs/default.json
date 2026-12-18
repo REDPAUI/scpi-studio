@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "logging": {
+    "level": "info",
+    "format": "json",
+    "output": "stdout"
+  },
+  "ai": {
+    "server_url": "http://127.0.0.1:8080",
+    "model_path": "models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf",
+    "timeout_seconds": 30
+  },
+  "safety": {
+    "require_approval_for_high_risk": true
+  },
+  "instruments": []
+}

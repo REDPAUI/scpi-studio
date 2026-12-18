@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/REDPAUI/scpi-studio/schemas/config.schema.json",
+  "title": "SCPI Studio Configuration",
+  "description": "Application configuration for SCPI Studio (schema version 1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Configuration schema version."
+    },
+    "logging": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": ["debug", "info", "warn", "error"],
+          "default": "info"
+        },
+        "format": {
+          "type": "string",
+          "enum": ["json", "text"],
+          "default": "json"
+        },
+        "output": {
+          "type": "string",
+          "description": "stdout, stderr, or a file path. Empty means stdout.",
+          "default": "stdout"
+        }
+      }
+    },
+    "ai": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "server_url": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https?://",
+          "default": "http://127.0.0.1:8080"
+        },
+        "model_path": {
+          "type": "string",
+          "minLength": 1,
+          "default": "models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf"
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30
+        }
+      }
+    },
+    "safety": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "require_approval_for_high_risk": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "instruments": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "protocol", "address"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "protocol": { "type": "string", "enum": ["tcp", "serial", "usbtmc", "visa"] },
+          "address": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}
