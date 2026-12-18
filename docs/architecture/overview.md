@@ -68,20 +68,29 @@ Go Application (internal/app)
 
 业务层只依赖 `internal/domain/instrument` 的 `Transport` 契约，具体协议适配器（TCP、Serial、USBTMC、VISA）负责连接、读写、超时与错误映射。测试使用 `tests/mocks/instrumentmock` 的脚本化内存实现。
 
-## 4. 当前实现状态（第一阶段）
+## 4. 当前实现状态（第一、二阶段）
 
 | 模块 | 状态 |
 | --- | --- |
 | `cmd/scpi-studio` 入口与生命周期骨架 | 已实现（无 GUI，等待 Energy WV 桌面层） |
-| `cmd/scpi-cli` 工具（version / validate-config） | 已实现 |
+| `cmd/scpi-cli` 工具（version / validate-config / parse-pdf） | 已实现 |
 | `internal/config` 配置默认值、迁移钩子、校验、Schema | 已实现 |
 | `internal/logging` 结构化日志（json/text，stdout/stderr/文件） | 已实现 |
 | `internal/app` 生命周期与构建元数据 | 已实现 |
 | `internal/domain/instrument` `Transport` 契约 | 已实现 |
 | `tests/mocks/instrumentmock` 模拟传输 | 已实现 |
+| `internal/domain/scpi` 命令/动作原始数据模型 | 已实现 |
+| `internal/adapter/pdf/mupdf` MuPDF cgo 提取适配器（页面文本布局 + 大纲） | 已实现（windows/amd64 运行时；非 cgo 为 stub） |
+| `internal/parser/layout` 文本清理、字体样式提取、页眉页脚过滤 | 已实现 |
+| `internal/parser/section` 基于大纲与字体样式的命令章节切分（`TektronixMSO` 规则集） | 已实现 |
+| `internal/parser/syntax` SCPI 语法/助记符/参数/枚举/范围解析与参数描述关联 | 已实现 |
+| `internal/parser/normalize` 规范化 ID、短形式、重复/冲突检测 | 已实现 |
+| `internal/parser` 解析编排与命令定义输出 | 已实现 |
+| `internal/adapter/persistence/filesystem` 原子文件写入（临时文件 + Sync + Rename） | 已实现 |
 | Energy WV 桌面层与 Web 前端 | 待开发 |
-| PDF/MuPDF 解析与 SCPI 规则 | 待开发 |
-| 动作注册表与审核流程 | 待开发 |
+| 动作注册表审核流程与待审核动作 JSON 转换 | 待开发 |
 | llama-server 推理与意图校验 | 待开发 |
 | TCP/Serial/USBTMC/VISA 适配器 | 待开发 |
 | Security / Task / Event 模块 | 待开发 |
+
+PDF 解析链路：`mupdf.Extractor.Extract`（默认限制 256 MiB / 10000 页，非 cgo 为 stub）→ `layout.Document`（含大纲）→ `layout.Clean`（清洗非有限坐标/字号）→ `section.Split`（大纲页码越界回退与截断）→ `syntax.ParseLines` / `EnrichParameters` → `normalize.Normalize` → `scpi.ParseResult`（命令定义、重复列表、解析问题列表）。原始命令数据以 JSON 输出（`scpi-cli parse-pdf -o <file>`），保留来源页码与原始语法行，写入采用原子替换且拒绝覆盖输入 PDF。解析结果仅作为待审核原始数据，不包含任何自动执行或自动批准路径。

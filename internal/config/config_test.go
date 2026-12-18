@@ -3,10 +3,62 @@ package config
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestParseStrictValidation(t *testing.T) {
+	cases := []struct {
+		name    string
+		input   string
+		wantErr string
+	}{
+		{"empty object", `{}`, `missing required field "version"`},
+		{"null document", `null`, `missing required field "version"`},
+		{"array document", `[]`, "decode config JSON"},
+		{"unknown top-level field", `{"version":1,"device_name":"x"}`, `unknown field "device_name"`},
+		{"unknown nested field", `{"version":1,"logging":{"lvl":"info"}}`, `unknown field "lvl"`},
+		{"wrong version type", `{"version":"1"}`, "decode config JSON"},
+		{"null version", `{"version":null}`, "decode config JSON"},
+		{"wrong timeout type", `{"version":1,"ai":{"timeout_seconds":1.5}}`, "decode config JSON"},
+		{"trailing data", `{"version":1} {"version":1}`, "decode config JSON"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.input))
+			if err == nil {
+				t.Fatalf("Parse(%s) = nil error, want containing %q", tc.input, tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("Parse(%s) error = %q, want containing %q", tc.input, err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestParseStripsUTF8BOM(t *testing.T) {
+	data := append([]byte{0xEF, 0xBB, 0xBF}, []byte(`{"version":1}`)...)
+	cfg, err := Parse(data)
+	if err != nil {
+		t.Fatalf("Parse(BOM) = %v", err)
+	}
+	if cfg.Version != CurrentVersion {
+		t.Fatalf("Version = %d, want %d", cfg.Version, CurrentVersion)
+	}
+}
+
+func TestLoadRejectsOversizedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "huge.json")
+	if err := os.WriteFile(path, []byte(strings.Repeat(" ", maxConfigSize+1)), 0o644); err != nil {
+		t.Fatalf("write oversized file: %v", err)
+	}
+	_, err := Load(path)
+	if err == nil || !strings.Contains(err.Error(), "exceeds maximum size") {
+		t.Fatalf("Load(oversized) = %v, want size limit error", err)
+	}
+}
 
 func TestDefaultIsValid(t *testing.T) {
 	cfg := Default()

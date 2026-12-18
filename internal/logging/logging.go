@@ -1,11 +1,13 @@
 package logging
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 )
 
 type Options struct {
@@ -15,9 +17,12 @@ type Options struct {
 }
 
 // Logger wraps slog.Logger with an optional owned file that must be closed.
+// Close is safe to call multiple times and from multiple goroutines.
 type Logger struct {
 	*slog.Logger
-	closer io.Closer
+	closer    io.Closer
+	closeOnce sync.Once
+	closeErr  error
 }
 
 func ParseLevel(level string) (slog.Level, error) {
@@ -43,7 +48,9 @@ func New(opts Options, component string) (*Logger, error) {
 	logger, err := NewWithWriter(writer, opts.Level, opts.Format, component)
 	if err != nil {
 		if closer != nil {
-			closer.Close()
+			if closeErr := closer.Close(); closeErr != nil {
+				return nil, errors.Join(err, fmt.Errorf("close log output: %w", closeErr))
+			}
 		}
 		return nil, err
 	}
@@ -76,10 +83,15 @@ func NewWithWriter(w io.Writer, level, format, component string) (*slog.Logger, 
 }
 
 func (l *Logger) Close() error {
-	if l == nil || l.closer == nil {
+	if l == nil {
 		return nil
 	}
-	return l.closer.Close()
+	l.closeOnce.Do(func() {
+		if l.closer != nil {
+			l.closeErr = l.closer.Close()
+		}
+	})
+	return l.closeErr
 }
 
 func openWriter(output string) (io.Writer, io.Closer, error) {

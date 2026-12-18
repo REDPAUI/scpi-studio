@@ -24,6 +24,23 @@ export GOPATH="$WORKSPACE_ROOT/cache/go-path"
 export GOENV="$WORKSPACE_ROOT/cache/tools/go-env"
 export PYTHONPYCACHEPREFIX="$WORKSPACE_ROOT/cache/python"
 
+if ! command -v gcc >/dev/null 2>&1; then
+  for candidate in "${MINGW_BIN:-}" "/c/config/w64devkit/bin"; do
+    if [[ -n "$candidate" && -x "$candidate/gcc.exe" ]]; then
+      export PATH="$candidate:$PATH"
+      break
+    fi
+  done
+fi
+
+HOST_OS="$("$GO_BIN" env GOOS)"
+HOST_ARCH="$("$GO_BIN" env GOARCH)"
+MUPDF_RUNTIME="$WORKSPACE_ROOT/runtimes/mupdf/$HOST_OS/$HOST_ARCH"
+HAVE_CGO=0
+if [[ -d "$MUPDF_RUNTIME/include" && -d "$MUPDF_RUNTIME/lib" ]] && command -v gcc >/dev/null 2>&1; then
+  HAVE_CGO=1
+fi
+
 VERSION="${VERSION:-dev}"
 COMMIT="${COMMIT:-$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)}"
 BUILD_DATE="${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
@@ -52,11 +69,24 @@ for target in "${TARGETS[@]}"; do
     ext=".exe"
   fi
   mkdir -p "$out_dir"
-  echo "building $out_os/$arch"
-  CGO_ENABLED=0 GOOS="$goos" GOARCH="$arch" "$GO_BIN" build -trimpath -ldflags "$LDFLAGS" \
-    -o "$out_dir/scpi-studio$ext" ./cmd/scpi-studio
-  CGO_ENABLED=0 GOOS="$goos" GOARCH="$arch" "$GO_BIN" build -trimpath -ldflags "$LDFLAGS" \
-    -o "$out_dir/scpi-cli$ext" ./cmd/scpi-cli
+
+  if [[ "$HAVE_CGO" == "1" && "$goos" == "$HOST_OS" && "$arch" == "$HOST_ARCH" ]]; then
+    echo "building $out_os/$arch (cgo + MuPDF)"
+    CGO_ENABLED=1 GOOS="$goos" GOARCH="$arch" \
+      CGO_CFLAGS="-I$MUPDF_RUNTIME/include" CGO_LDFLAGS="-L$MUPDF_RUNTIME/lib" \
+      "$GO_BIN" build -trimpath -ldflags "$LDFLAGS" -o "$out_dir/scpi-studio$ext" ./cmd/scpi-studio
+    CGO_ENABLED=1 GOOS="$goos" GOARCH="$arch" \
+      CGO_CFLAGS="-I$MUPDF_RUNTIME/include" CGO_LDFLAGS="-L$MUPDF_RUNTIME/lib" \
+      "$GO_BIN" build -trimpath -ldflags "$LDFLAGS" -o "$out_dir/scpi-cli$ext" ./cmd/scpi-cli
+    find "$MUPDF_RUNTIME/lib" -maxdepth 1 -type f \( -name "*.dll" -o -name "*.so*" -o -name "*.dylib" \) \
+      -exec cp -f {} "$out_dir/" \;
+  else
+    echo "building $out_os/$arch (stub extractor)"
+    CGO_ENABLED=0 GOOS="$goos" GOARCH="$arch" "$GO_BIN" build -trimpath -ldflags "$LDFLAGS" \
+      -o "$out_dir/scpi-studio$ext" ./cmd/scpi-studio
+    CGO_ENABLED=0 GOOS="$goos" GOARCH="$arch" "$GO_BIN" build -trimpath -ldflags "$LDFLAGS" \
+      -o "$out_dir/scpi-cli$ext" ./cmd/scpi-cli
+  fi
 done
 
 echo "builds written under $WORKSPACE_ROOT/build-output"

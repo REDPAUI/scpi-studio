@@ -3,6 +3,7 @@ package logging
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -99,5 +100,64 @@ func TestNewWritesToFileAndCloses(t *testing.T) {
 func TestNewReturnsErrorForUnwritableOutput(t *testing.T) {
 	if _, err := New(Options{Level: "info", Format: "json", Output: filepath.Join(t.TempDir(), "missing-dir", "app.log")}, "unit"); err == nil {
 		t.Fatal("New() with missing parent dir = nil error, want error")
+	}
+}
+
+func TestNewWritesToStderrOutput(t *testing.T) {
+	logger, err := New(Options{Level: "info", Format: "json", Output: " stderr "}, "unit")
+	if err != nil {
+		t.Fatalf("New(stderr) = %v", err)
+	}
+	if err := logger.Close(); err != nil {
+		t.Fatalf("Close() = %v", err)
+	}
+	if err := logger.Close(); err != nil {
+		t.Fatalf("second Close() = %v, want nil", err)
+	}
+}
+
+func TestNewCleansUpFileWhenFormatInvalid(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.log")
+	if _, err := New(Options{Level: "info", Format: "xml", Output: path}, "unit"); err == nil {
+		t.Fatal("New(invalid format, file output) = nil error, want error")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("log file was not closed after failed New: %v", err)
+	}
+}
+
+type failingCloser struct {
+	calls int
+	err   error
+}
+
+func (f *failingCloser) Close() error {
+	f.calls++
+	return f.err
+}
+
+func TestLoggerCloseIsIdempotentAndReturnsError(t *testing.T) {
+	closeErr := errors.New("close boom")
+	fc := &failingCloser{err: closeErr}
+	logger := &Logger{Logger: slog.New(slog.DiscardHandler), closer: fc}
+	if err := logger.Close(); !errors.Is(err, closeErr) {
+		t.Fatalf("first Close() = %v, want %v", err, closeErr)
+	}
+	if err := logger.Close(); !errors.Is(err, closeErr) {
+		t.Fatalf("second Close() = %v, want %v", err, closeErr)
+	}
+	if fc.calls != 1 {
+		t.Fatalf("closer called %d times, want 1", fc.calls)
+	}
+}
+
+func TestLoggerCloseWithoutCloserAndNilReceiver(t *testing.T) {
+	logger := &Logger{Logger: slog.New(slog.DiscardHandler)}
+	if err := logger.Close(); err != nil {
+		t.Fatalf("Close() without closer = %v", err)
+	}
+	var nilLogger *Logger
+	if err := nilLogger.Close(); err != nil {
+		t.Fatalf("nil Close() = %v", err)
 	}
 }

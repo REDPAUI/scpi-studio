@@ -3,7 +3,9 @@ package instrumentmock
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -88,5 +90,51 @@ func TestCancelledContextIsRejected(t *testing.T) {
 	tr := New()
 	if err := tr.Open(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Open(cancelled) = %v, want context.Canceled", err)
+	}
+}
+
+func TestCancelledContextAfterOpenIsRejected(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	tr := New()
+	if err := tr.Open(ctx); err != nil {
+		t.Fatalf("Open() = %v", err)
+	}
+	tr.OnQuery("*IDN?", "Mock,Scope,0,1.0")
+	cancel()
+	if err := tr.Write(ctx, ":RUN"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Write(cancelled) = %v, want context.Canceled", err)
+	}
+	if _, err := tr.Query(ctx, "*IDN?"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Query(cancelled) = %v, want context.Canceled", err)
+	}
+}
+
+func TestConcurrentAccessIsRaceFree(t *testing.T) {
+	ctx := context.Background()
+	tr := New()
+	tr.OnQuery("*IDN?", "Mock,Scope,0,1.0")
+	if err := tr.Open(ctx); err != nil {
+		t.Fatalf("Open() = %v", err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			for j := 0; j < 50; j++ {
+				_ = tr.Write(ctx, fmt.Sprintf(":CMD%d:%d", n, j))
+				_, _ = tr.Query(ctx, "*IDN?")
+				_ = tr.Commands()
+				_ = tr.Opened()
+				tr.OnQuery("*IDN?", "Mock,Scope,0,1.0")
+			}
+		}(i)
+	}
+	wg.Wait()
+	if got := len(tr.Commands()); got != 8*50*2 {
+		t.Fatalf("Commands() len = %d, want %d", got, 8*50*2)
+	}
+	if err := tr.Close(); err != nil {
+		t.Fatalf("Close() = %v", err)
 	}
 }

@@ -33,7 +33,9 @@
 ## 3. 开发环境
 
 - Go 工具链：go1.27.3（本机位于 `C:\config\go\bin`，必要时加入 `PATH`）。
-- 推荐通过 `scripts/verify/check.sh` 运行格式检查、静态检查与测试，脚本会自动把 `TMP`、`TEMP`、`TMPDIR`、`GOCACHE`、`GOMODCACHE`、`GOTMPDIR`、`GOPATH`、`GOENV`、`PYTHONPYCACHEPREFIX` 指向工作区 `cache/` 目录。
+- MinGW-w64（cgo 编译）：`C:\config\w64devkit`（GCC 16.2 + GNU Make），`check.sh`/`build-all.sh` 会自动探测；也可用 `MINGW_BIN` 指定。
+- MuPDF 原生运行时：`runtimes/mupdf/<goos>/<goarch>/{include,lib}`（当前已配置 `windows/amd64`）。
+- 推荐通过 `scripts/verify/check.sh` 运行格式检查、静态检查与测试，脚本会自动把 `TMP`、`TEMP`、`TMPDIR`、`GOCACHE`、`GOMODCACHE`、`GOTMPDIR`、`GOPATH`、`GOENV`、`PYTHONPYCACHEPREFIX` 指向工作区 `cache/` 目录，并在检测到 C 编译器与 MuPDF 运行时时自动启用 cgo + `CGO_CFLAGS`/`CGO_LDFLAGS`，否则以 `CGO_ENABLED=0` 使用 stub 提取器。
 - 手动执行命令前先导出同样的环境变量，并明确工作目录。
 
 ```bash
@@ -47,8 +49,8 @@ export GOENV="<workspace>/cache/tools/go-env" PYTHONPYCACHEPREFIX="<workspace>/c
 ## 4. 常用命令
 
 ```bash
-bash scripts/verify/check.sh        # gofmt + go vet + 单元测试 + 覆盖率
-bash scripts/build/build-all.sh     # 跨平台编译，产物进入 build-output/
+bash scripts/verify/check.sh        # gofmt + go vet + 单元测试 + 覆盖率（自动 cgo/stub）
+bash scripts/build/build-all.sh     # 跨平台编译，产物进入 build-output/（宿主目标启用 cgo + MuPDF）
 ```
 
 直接命令示例（环境变量已按第 3 节配置）：
@@ -56,6 +58,7 @@ bash scripts/build/build-all.sh     # 跨平台编译，产物进入 build-outpu
 ```bash
 go test -count=1 -coverprofile=../test-output/coverage/coverage.out ./...
 go build ./cmd/scpi-studio ./cmd/scpi-cli
+go run ./cmd/scpi-cli parse-pdf -o ../agent-workspace/analysis/tek-mso-commands.json tests/fixtures/manuals/MSO-Programmer-Manual-077130513.pdf
 ```
 
 ## 5. 编码约定
@@ -69,5 +72,8 @@ go build ./cmd/scpi-studio ./cmd/scpi-cli
 
 ## 6. 当前阶段
 
-第一阶段：工程基础与最小可运行程序（配置、日志、应用生命周期、测试基础、模拟传输）。
-Energy WV 桌面层、MuPDF 解析、llama-server 推理、TCP/Serial/USBTMC/VISA 通信适配器尚未实现，相关原生依赖在引入前必须验证平台兼容性。
+已完成：
+- 第一阶段：工程基础（配置、日志、应用生命周期、测试基础、模拟传输）。
+- 第二阶段：PDF 手册解析垂直链路——MuPDF cgo 适配器（`internal/adapter/pdf/mupdf`）、布局清理（`internal/parser/layout`）、章节切分（`internal/parser/section`）、SCPI 语法解析（`internal/parser/syntax`）、规范化与重复冲突检测（`internal/parser/normalize`）、编排（`internal/parser`）、`scpi-cli parse-pdf`。样本手册 `tests/fixtures/manuals/MSO-Programmer-Manual-077130513.pdf` 可解析出 2429 条命令。
+
+尚未实现：Energy WV 桌面层与 Web 前端、动作注册表与审核、llama-server 推理与意图校验、TCP/Serial/USBTMC/VISA 通信适配器、Security/Task/Event 模块。MuPDF 运行时目前仅提供 `windows/amd64`；其他平台需按 `runtimes/mupdf/<os>/<arch>` 准备头文件与库后再启用 cgo。

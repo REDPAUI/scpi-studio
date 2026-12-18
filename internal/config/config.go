@@ -1,15 +1,19 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"strings"
 )
 
 const CurrentVersion = 1
+
+const maxConfigSize = 1 << 20
 
 var validProtocols = map[string]bool{
 	"tcp":    true,
@@ -70,9 +74,17 @@ func Default() Config {
 }
 
 func Load(path string) (Config, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("read config %q: %w", path, err)
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxConfigSize+1))
+	if err != nil {
+		return Config{}, fmt.Errorf("read config %q: %w", path, err)
+	}
+	if len(data) > maxConfigSize {
+		return Config{}, fmt.Errorf("read config %q: file exceeds maximum size of %d bytes", path, maxConfigSize)
 	}
 	cfg, err := Parse(data)
 	if err != nil {
@@ -82,8 +94,26 @@ func Load(path string) (Config, error) {
 }
 
 func Parse(data []byte) (Config, error) {
+	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return Config{}, fmt.Errorf("decode config JSON: %w", err)
+	}
+	rawVersion, ok := raw["version"]
+	if !ok {
+		return Config{}, errors.New(`decode config JSON: missing required field "version"`)
+	}
+	var version *int
+	if err := json.Unmarshal(rawVersion, &version); err != nil {
+		return Config{}, fmt.Errorf("decode config JSON: invalid version: %w", err)
+	}
+	if version == nil {
+		return Config{}, errors.New("decode config JSON: version must not be null")
+	}
 	cfg := Default()
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&cfg); err != nil {
 		return Config{}, fmt.Errorf("decode config JSON: %w", err)
 	}
 	cfg.Logging.Level = strings.ToLower(strings.TrimSpace(cfg.Logging.Level))
